@@ -6,18 +6,16 @@ if ([string]::IsNullOrEmpty($script_dir)) {
         if ([string]::IsNullOrEmpty($script_path) -and $MyInvocation.MyCommand.Path) {
             $script_path = $MyInvocation.MyCommand.Path
         }
-
         if (![string]::IsNullOrEmpty($script_path)) {
             $script_dir = Split-Path $script_path
         }
-    } catch {
-    }
+    } catch {}
 }
 if ([string]::IsNullOrEmpty($script_dir)) {
     $script_dir = [System.Environment]::CurrentDirectory
 }
 if ([string]::IsNullOrEmpty($script_dir)) {
-    Write-Host "ERROR: Could not determine the script's directory. Aborting." -ForegroundColor Red
+    Write-Host "ERROR: Unable to determine the script's directory. Aborting." -ForegroundColor Red
     Read-Host | Out-Null
     exit
 }
@@ -26,9 +24,7 @@ $configIsValid = $false
 if (Test-Path $configPath) {
     try {
         $iniLines = Get-Content $configPath -Encoding UTF8
-        $iniContent = $iniLines | Where-Object { 
-            -not [string]::IsNullOrWhiteSpace($_) -and -not ($_ -match '^\s*\[.+\]\s*$') 
-        }
+        $iniContent = $iniLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and -not ($_ -match '^\s*\[.+\]\s*$') }
         if (-not $iniContent) {
             throw "Config file is empty."
         }
@@ -54,7 +50,7 @@ if (!$configIsValid) {
     $reloadedDialog = New-Object System.Windows.Forms.OpenFileDialog
     $reloadedDialog.Filter = "Reloaded-II Executable (Reloaded-II.exe)|Reloaded-II.exe"
     $reloadedDialog.Title = "Select Reloaded-II.exe"
-    if ($reloadedDialog.ShowDialog() -eq "OK") { 
+    if ($reloadedDialog.ShowDialog() -eq "OK") {
         $reloaded_exe_path = $reloadedDialog.FileName
         $reloaded_folder_path = Split-Path -Parent $reloaded_exe_path
     } else {
@@ -72,10 +68,10 @@ if (!$configIsValid) {
     }
     $configObj = [PSCustomObject]@{
         ReloadedFolder = $reloaded_folder_path
-        ToolsExe       = $tools_exe_path
+        ToolsExe = $tools_exe_path
     }
     $escapedReloadedFolder = $configObj.ReloadedFolder -replace '\\', '\\'
-    $escapedToolsExe       = $configObj.ToolsExe -replace '\\', '\\'
+    $escapedToolsExe = $configObj.ToolsExe -replace '\\', '\\'
     $iniContent = @(
         "[Paths]"
         "ReloadedFolder=$($escapedReloadedFolder)"
@@ -88,19 +84,15 @@ if (!(Test-Path $tools_exe_path)) {
     Read-Host | Out-Null
     exit
 }
-$mod_dir            = Join-Path $reloaded_folder_path "Mods"
-$temp_dir           = Join-Path $script_dir "temp"
-$basegame_dir       = Join-Path $script_dir "basegame"
-$tempMergedDir      = Join-Path $script_dir "tempmerged"
-$essentialDirs = @($temp_dir, $tempMergedDir) | Where-Object { $_ }
-foreach ($dir in $essentialDirs) {
-    if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-}
+$mod_dir = Join-Path $reloaded_folder_path "Mods"
+$temp_dir = Join-Path $script_dir "temp"
+$basegame_dir = Join-Path $script_dir "basegame"
+$tempMergedDir = Join-Path $script_dir "tempmerged"
 $appConfigPath = Join-Path $reloaded_folder_path "Apps\digimon story time stranger.exe\AppConfig.json"
-if (!(Test-Path $appConfigPath)) { Write-Host "ERROR: Reloaded's AppConfig.json not found" -ForegroundColor Red; Read-Host | Out-Null; exit }
+if (!(Test-Path $appConfigPath)) { Write-Host "ERROR: Reloaded's AppConfig.json not found. Aborting." -ForegroundColor Red; Read-Host | Out-Null; exit }
 try { $appConfig = Get-Content $appConfigPath -Raw | ConvertFrom-Json }
-catch { Write-Host "ERROR: Unable to read Reloaded's AppConfig.json" -ForegroundColor Red; Read-Host | Out-Null; exit }
-$game_dir    = Split-Path $appConfig.AppLocation -Parent
+catch { Write-Host "ERROR: Unable to read Reloaded's AppConfig.json. Aborting." -ForegroundColor Red; Read-Host | Out-Null; exit }
+$game_dir = Split-Path $appConfig.AppLocation -Parent
 $enabledMods = $appConfig.EnabledMods
 $excludedMods = @(
     "SharedScans.Reloaded","Ryo.Reloaded","DSTS.RyoFramework",
@@ -111,7 +103,7 @@ $excludedMods = @(
 Write-Host "Detected game directory: $game_dir`n" -ForegroundColor Green
 $textNumbers = @(0,1,2,3,4,5,7,9,10,11,30)
 $gamedata_dir = Join-Path $game_dir "gamedata"
-$app_mvgl   = Join-Path $gamedata_dir "app_0.dx11.mvgl"
+$app_mvgl = Join-Path $gamedata_dir "app_0.dx11.mvgl"
 $patch_mvgl = Join-Path $gamedata_dir "patch.dx11.mvgl"
 $basePatchDataDir = Join-Path $basegame_dir "patch"
 $textFolders = @(
@@ -122,10 +114,22 @@ $textFolders = @(
 )
 if (!(Test-Path $basePatchDataDir)) {
     New-Item -ItemType Directory -Path $basePatchDataDir -Force | Out-Null
-    Write-Host "Extracting base game data" -ForegroundColor White
+    Write-Host "Extracting base game data... (this is a once-off process but may take a while)" -ForegroundColor White
     foreach ($file in @($app_mvgl, $patch_mvgl)) {
         if (Test-Path $file) {
-            & $tools_exe_path --game=dsts --mode=unpack-mvgl --input $file --output $basePatchDataDir
+            $unpackArgs = @(
+                "--game=dsts"
+                "--mode=unpack-mvgl"
+                "--input"
+                $file.Trim()
+                "--output"
+                $basePatchDataDir.Trim()
+            )
+            & $tools_exe_path @unpackArgs
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "ERROR: Base game MVGL extraction failed. Aborting." -ForegroundColor Red
+                Read-Host | Out-Null; exit
+            }
         }
     }
 }
@@ -134,14 +138,36 @@ foreach ($num in $textNumbers) {
     $outDir = Join-Path $basegame_dir $folderName
     if (!(Test-Path $outDir)) {
         $appTextFile = Join-Path $gamedata_dir ("app_text{0:00}.dx11.mvgl" -f $num)
-        Write-Host ("Extracting base game text {0:00}" -f $num) -ForegroundColor White
         if (Test-Path $appTextFile) {
             New-Item -ItemType Directory -Path $outDir | Out-Null
-            & $tools_exe_path --game=dsts --mode=unpack-mvgl --input $appTextFile --output $outDir
+            $unpackArgs = @(
+                "--game=dsts"
+                "--mode=unpack-mvgl"
+                "--input"
+                $appTextFile.Trim()
+                "--output"
+                $outDir.Trim()
+            )
+            & $tools_exe_path @unpackArgs
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "ERROR: Base game MVGL extraction failed. Aborting." -ForegroundColor Red
+            }
         }
         $patchTextFile = Join-Path $gamedata_dir ("patch_text{0:00}.dx11.mvgl" -f $num)
         if (Test-Path $patchTextFile) {
-            & $tools_exe_path --game=dsts --mode=unpack-mvgl --input $patchTextFile --output $outDir
+            $unpackArgs = @(
+                "--game=dsts"
+                "--mode=unpack-mvgl"
+                "--input"
+                $patchTextFile.Trim()
+                "--output"
+                $outDir.Trim()
+            )
+            & $tools_exe_path @unpackArgs
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "ERROR: Base game MVGL extraction failed. Aborting." -ForegroundColor Red
+                Read-Host | Out-Null; exit
+            }
         }
     }
 }
@@ -157,22 +183,11 @@ if (Test-Path $basePatchDataDir) {
     Get-ChildItem $basePatchDataDir -File | Remove-Item -Force
     Get-ChildItem $basePatchDataDir -Directory | Where-Object { $_.Name -ne "data" } | Remove-Item -Recurse -Force
 }
-Write-Host "Cleaning temp files..." -ForegroundColor White
-$tempDirsToClean = @($temp_dir, $tempMergedDir) | Where-Object { $_ }
-foreach ($dir in $tempDirsToClean) {
-    if (Test-Path $dir) {
-        Get-ChildItem $dir -Recurse | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-}
-foreach ($folder in $textFolders) {
-    $expectedPath = Join-Path (Join-Path $basegame_dir $folder) "skill_name.mbe"
-    if (!(Test-Path $expectedPath -Type Leaf)) {
-        Write-Host "ERROR: Some base game files are missing. Aborting." -ForegroundColor Red
-        Read-Host | Out-Null
-        exit
-    }
-}
+Write-Host "Cleaning old temp files..." -ForegroundColor White
+Remove-Item -Path $temp_dir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path $tempMergedDir -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Path $temp_dir -Force | Out-Null
+New-Item -ItemType Directory -Path $tempMergedDir -Force | Out-Null
 function Parse-DstsCsvRecord {
     param(
         [Parameter(Mandatory=$true)]
@@ -182,10 +197,8 @@ function Parse-DstsCsvRecord {
     $inQuotes = $false
     $currentField = ""
     $i = 0
-
     while ($i -lt $Record.Length) {
         $char = $Record[$i]
-
         if ($char -eq '"') {
             if ($inQuotes -and ($i + 1 -lt $Record.Length) -and ($Record[$i + 1] -eq '"')) {
                 $currentField += '""'
@@ -209,132 +222,192 @@ $mbeModMap = @{}
 foreach ($modNameRaw in $enabledMods) {
     $modName = $modNameRaw.Trim()
     if ($excludedMods -contains $modName) {
-        continue 
+        continue
     }
     $modFolder = Join-Path $mod_dir $modName
     if (!(Test-Path $modFolder)) { continue }
     $dstsLoaderPath = Join-Path $modFolder "dsts-loader"
+    if (!(Test-Path $dstsLoaderPath)) {
+        continue
+    }
     $mainDataPaths = @(
         (Join-Path $dstsLoaderPath "patch\data"),
-        (Join-Path $dstsLoaderPath "app_0\data") 
+        (Join-Path $dstsLoaderPath "app_0\data")
     )
     foreach ($dataPath in $mainDataPaths) {
         if (Test-Path $dataPath -PathType Container) {
-            $outputDirDisplay = $dataPath.Replace("$($dstsLoaderPath)\", "")
             Get-ChildItem $dataPath -Recurse -File -Include "*.mbe" | ForEach-Object {
-                $relativePath = $_.FullName.Substring($dataPath.Length + 1)
+                $mbeName = $_.Name
+                $normalizedParent = "patch\data"
+                $relativePath = Join-Path $normalizedParent $mbeName
+                $modSourceFile = $_.FullName
+                $fixedPart = 'dsts-loader\'
+                $start = $modSourceFile.IndexOf($fixedPart)
+                $originalRelativePath = $modSourceFile.Substring($start + $fixedPart.Length)
                 $modData = [PSCustomObject]@{
-                    ModName = $modName
-                    FullSourcePath = $_.FullName
-                }
-                if (-not $mbeModMap.ContainsKey($relativePath)) {
-                    $mbeModMap.Add($relativePath, @($modData))
-                } else {
-                    $mbeModMap[$relativePath] += $modData
-                }
+                    ModName = $modName
+                    FullSourcePath = $_.FullName
+                    OriginalRelativePath = $originalRelativePath
+                }
+                if (-not $mbeModMap.ContainsKey($relativePath)) {
+                    $mbeModMap.Add($relativePath, @($modData))
+                } else {
+                    $mbeModMap[$relativePath] += $modData
+                }
             }
         }
     }
-    $textDataPaths = @()
-    foreach ($num in $textNumbers) {
-        $patchFolderName = "patch_text{0:00}\text" -f $num
-        $appFolderName = "app_text{0:00}\text" -f $num
-        
-        $textDataPaths += (Join-Path $dstsLoaderPath $patchFolderName)
-        $textDataPaths += (Join-Path $dstsLoaderPath $appFolderName)
-    }
+    $textDataPaths = Get-ChildItem $dstsLoaderPath -Directory | Where-Object {
+        $_.Name -like "patch_text*" -or $_.Name -like "app_text*"
+    } | Select-Object -ExpandProperty FullName
+    $foundPaths = if ($textDataPaths) { $textDataPaths -join ', ' } else { "(None found)" }
     foreach ($textPath in $textDataPaths) {
         if (Test-Path $textPath -PathType Container) {
-            $outputDirDisplay = $textPath.Replace("$($dstsLoaderPath)\", "")
             Get-ChildItem $textPath -Recurse -File -Include "*.mbe" | ForEach-Object {
-                $relativePath = $_.FullName.Substring($dstsLoaderPath.Length + 1)
+                $mbeName = $_.Name
+                $fullRelativePath = $_.FullName.Substring($dstsLoaderPath.Length + 1)
+                $originalRelativePath = $fullRelativePath
+                $normalizedPath = $fullRelativePath
+                if ($fullRelativePath -like 'app_text*') {
+                    $normalizedPath = $fullRelativePath -replace 'app_text', 'patch_text'
+                }
+                $relativePath = $normalizedPath
                 $modData = [PSCustomObject]@{
-                    ModName = $modName
-                    FullSourcePath = $_.FullName
-                }
-                if (-not $mbeModMap.ContainsKey($relativePath)) {
-                    $mbeModMap.Add($relativePath, @($modData))
-                } else {
-                    $mbeModMap[$relativePath] += $modData
-                }
+                    ModName = $modName
+                    FullSourcePath = $_.FullName
+                    OriginalRelativePath = $originalRelativePath
+                }
+                if (-not $mbeModMap.ContainsKey($relativePath)) {
+                    $mbeModMap.Add($relativePath, @($modData))
+                } else {
+                    $mbeModMap[$relativePath] += $modData
+                }
             }
         }
     }
 }
 if ($mbeModMap.Keys.Count -eq 0) {
     Write-Host "ERROR: No mods found. Aborting." -ForegroundColor Red
-    Write-Host "1. Check that your mods are in Reloaded's 'Mods' folder." -ForegroundColor White
-    Write-Host "2. Check that each mods folder is correctly named (for example: 'digimontimestranger.bettershop' and NOT 'Standard version-21-1-4-0-1760630875' or anything else with random numbers). This happens if you extract the mods manually! Try to drag-and-drop the mods into Reloaded instead." -ForegroundColor White
-    Write-Host "3. Check that your mods are enabled in Reloaded." -ForegroundColor White
+    Write-Host "Check that your mods were installed correctly (by drag-and-drop onto Reloaded) and that they are enabled in Reloaded." -ForegroundColor White
     Read-Host | Out-Null
     exit
 }
 Write-Host "`nFound $($mbeModMap.Keys.Count) MBE files" -ForegroundColor Green
-$originalBaseCache = @{ }
+$originalBaseCache = @{}
 $mergedRecordsCache = @{}
 foreach ($mbeRelativePath in $mbeModMap.Keys) {
     $modList = $mbeModMap[$mbeRelativePath]
     $mbeName = Split-Path $mbeRelativePath -Leaf
-    $mbeFolderName = $mbeName
-    $relPathParent = Split-Path $mbeRelativePath -Parent
+    $parentPath = Split-Path $mbeRelativePath -Parent
+    $modSourceFile = $modList[0].FullSourcePath
     $baseMbePath = $null
-    $isTextFile = $mbeRelativePath -match "^(patch_text\d{2}\\text|app_text\d{2}\\text)\\"
-    if ($isTextFile) {
+    if ($parentPath -match "^patch_text\d{2}\\text$") {
+        $targetRelativePath = $parentPath
         $baseMbePath = Join-Path $basegame_dir $mbeRelativePath
+        if (!(Test-Path $baseMbePath)) {
+            $appRelativePath = $mbeRelativePath -replace 'patch_text', 'app_text'
+            $altPath = Join-Path $basegame_dir $appRelativePath
+            if (Test-Path $altPath) {
+                $baseMbePath = $altPath
+            }
+        }
+    } elseif ($parentPath -match "^(patch\\data|app_0\\data)$") {
+        $targetRelativePath = "patch\data"
+        $baseMbePath = Join-Path (Join-Path $basegame_dir "patch\data") $mbeName
+        if (!(Test-Path $baseMbePath)) {
+            $altPath = Join-Path (Join-Path $basegame_dir "app_0\data") $mbeName
+            if (Test-Path $altPath) {
+                $baseMbePath = $altPath
+            }
+        }
     } else {
-        $baseMbePath = [System.IO.Path]::Combine($basegame_dir, "patch\data", $mbeName)
+        continue
     }
-    if (-not (Test-Path $baseMbePath -Type Leaf)) {
-        Write-Host "  FATAL ERROR: Base MBE file '$mbeName' could not be found in its expected basegame location: $baseMbePath. Aborting." -ForegroundColor Red
-        Write-Host "  The file was identified as being modified relative to: '$mbeRelativePath'." -ForegroundColor Red
+    if ([string]::IsNullOrEmpty($baseMbePath) -or !(Test-Path $baseMbePath)) {
+        Write-Host "ERROR: Base game file $mbeName not found at $mbeRelativePath. Aborting." -ForegroundColor Red
         Read-Host | Out-Null
         exit
     }
-    if (-not (Test-Path $baseMbePath -Type Leaf)) {
-        Write-Host "  FATAL ERROR: Base MBE file '$mbeName' could not be found in its expected basegame location: $baseMbePath. Aborting." -ForegroundColor Red
-        Read-Host | Out-Null
-        exit
-    }
-    $targetBaseFolderParent = Join-Path $tempMergedDir $relPathParent
-    $targetBaseFolder = Join-Path $targetBaseFolderParent $mbeFolderName 
-    if (!(Test-Path $targetBaseFolderParent)) { 
-        New-Item -ItemType Directory -Path $targetBaseFolderParent -Force | Out-Null 
+    $targetBaseFolderParent = Join-Path $tempMergedDir $targetRelativePath
+    $baseMbeCsvDir = Join-Path $targetBaseFolderParent $mbeName
+    $targetBaseFolder = $targetBaseFolderParent
+    if (!(Test-Path $targetBaseFolderParent)) {
+        New-Item -ItemType Directory -Path $targetBaseFolderParent -Force | Out-Null
     }
     if ($modList.Count -eq 1) {
-        continue 
+        continue
     }
     Write-Host "`nProcessing $mbeName (Conflict: $($modList.Count) mods)" -ForegroundColor Green
-    if (Test-Path $baseMbePath -Type Leaf) {
-        if (!(Test-Path $targetBaseFolder)) {
-            Write-Host "  Extracting base game MBE :" -ForegroundColor Cyan
-            & $tools_exe_path --game=dsts --mode=unpack-mbe --input $baseMbePath --output $targetBaseFolderParent
-        }
-    } else {
-        Write-Host "  ERROR: Base game MBE file not found at $baseMbePath. Aborting." -ForegroundColor Red
+    $fixedPart = 'dsts-loader\'
+    $start = $modSourceFile.IndexOf($fixedPart)
+    if ($start -eq -1) {
+        Write-Host "ERROR: Basegame $mbeName not found. Aborting." -ForegroundColor Red
         Read-Host | Out-Null
         exit
     }
-    
-    $modList | ForEach-Object {
-        $modObject = $_ 
-        $modName = $modObject.ModName
-        $modSourceFile = $modObject.FullSourcePath 
-        Write-Host "  Applying changes from $modName :" -ForegroundColor Cyan
-        $modTempExtractDir = Join-Path $temp_dir $modName
-        $modMbeExtractDir = Join-Path $modTempExtractDir $mbeFolderName
-        if (Test-Path $modMbeExtractDir) { Remove-Item $modMbeExtractDir -Recurse -Force -ErrorAction SilentlyContinue }
-        & $tools_exe_path --game=dsts --mode=unpack-mbe --input "$modSourceFile" --output $modTempExtractDir
-        if (!(Test-Path $modMbeExtractDir)) {
-            Write-Host "    ERROR: Unable to extract mod MBE $mbeName from $modName. Skipping." -ForegroundColor Red
-            return 
+    $fullRelativePath = $modSourceFile.Substring($start + $fixedPart.Length)
+    $originalRelativeParent = Split-Path $fullRelativePath -Parent
+    if (!(Test-Path $baseMbeCsvDir)) {
+        Write-Host "  Extracting basegame MBE :" -ForegroundColor Cyan
+        if (!(Test-Path $targetBaseFolder)) { New-Item -ItemType Directory -Path $targetBaseFolder -Force | Out-Null }
+        $baseUnpackArgs = @(
+            "--game=dsts"
+            "--mode=unpack-mbe"
+            "--input"
+            $baseMbePath.Trim()
+            "--output"
+            $targetBaseFolder.Trim()
+        )
+        & $tools_exe_path @baseUnpackArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "ERROR: MVGLToolsCLI failed to extract basegame $mbeName. Aborting." -ForegroundColor Red
+            Read-Host | Out-Null
+            exit
         }
-        $modCsvFiles = Get-ChildItem -Path $modMbeExtractDir -Filter *.csv -File -ErrorAction SilentlyContinue
+        $targetBaseFolder = $baseMbeCsvDir
+    } else {
+        $targetBaseFolder = $baseMbeCsvDir
+    }
+    $modList | ForEach-Object {
+        $modObject = $_
+        $modName = $modObject.ModName
+        $modSourceFile = $modObject.FullSourcePath
+        Write-Host "  Applying changes from $modName" -ForegroundColor Cyan
+        $fixedPart = 'dsts-loader\'
+        $start = $modSourceFile.IndexOf($fixedPart)
+        if ($start -eq -1) { Write-Host "ERROR: Unable to find mod file $modName. Skipping." -ForegroundColor Red; return }
+        $modOriginalRelativePath = $modObject.OriginalRelativePath
+        $originalRelativeParent = Split-Path $modOriginalRelativePath -Parent
+        if ($originalRelativeParent -match "^(patch_text\d{2}\\text|app_text\d{2}\\text|patch\\data|app_0\\data)$") {
+            $effectiveRelativePath = $originalRelativeParent
+        } else { Write-Host "ERROR: Unable to find mod file $modName. Skipping." -ForegroundColor Red; return }
+        $modTempRoot = Join-Path $temp_dir $modName
+        $modTempExtractParent = Join-Path $modTempRoot $effectiveRelativePath
+        $modToolOutputDir = $modTempExtractParent
+        $modMbeCsvDir = Join-Path $modTempExtractParent $mbeName
+        New-Item -ItemType Directory -Path $modToolOutputDir -Force | Out-Null
+        $modUnpackArgs = @(
+            "--game=dsts"
+            "--mode=unpack-mbe"
+            "--input"
+            $modSourceFile.Trim()
+            "--output"
+            $modToolOutputDir.Trim()
+        )
+        & $tools_exe_path @modUnpackArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "ERROR: MVGLToolsCLI failed to extract mod file $modSourceFile. Skipping." -ForegroundColor Red
+            continue
+        }
+        $modCsvFiles = Get-ChildItem -Path $modMbeCsvDir -Filter *.csv -File -ErrorAction SilentlyContinue
+        if ($modCsvFiles.Count -eq 0) {
+            Write-Host "ERROR: MVGLToolsCLI failed to extract mod file $modSourceFile. Skipping." -ForegroundColor Red
+            return
+        }
         foreach ($modCsv in $modCsvFiles) {
-            $baseCsvPath = Join-Path $targetBaseFolder $modCsv.Name 
+            $baseCsvPath = Join-Path $targetBaseFolder $modCsv.Name
             if (!(Test-Path $baseCsvPath)) {
-                Write-Host "      ERROR: Base game CSV file $($modCsv.Name) is missing from the base game extraction ($targetBaseFolder). Aborting." -ForegroundColor Red
-                Read-Host | Out-Null
-                exit
+                $targetBaseFolder | Out-File $baseCsvPath -Encoding UTF8 -Force | Out-Null
             }
             if (-not $originalBaseCache.ContainsKey($baseCsvPath)) {
                 $origMap = @{}
@@ -343,15 +416,15 @@ foreach ($mbeRelativePath in $mbeModMap.Keys) {
                 $fullRecords = @()
                 $currentRecord = $null
                 for ($i = 0; $i -lt $lines.Count; $i++) {
-                    $l = $lines[$i] 
+                    $l = $lines[$i]
                     if ($l -match '^\s*$') { continue }
                     if ($i -eq 0 -and $headerLineCache -eq $null) {
-                            $firstKey = ($l -split ',', 2)[0].Trim(' "')
-                            $num = 0
-                            if (![double]::TryParse($firstKey, [ref]$num)) {
-                                $headerLineCache = $l
-                                continue
-                            }
+                        $firstKey = ($l -split ',', 2)[0].Trim(' "')
+                        $num = 0
+                        if (![double]::TryParse($firstKey, [ref]$num)) {
+                            $headerLineCache = $l
+                            continue
+                        }
                     }
                     if ($l -match '^(\"[0-9A-Za-z_]+\"|[0-9]+)\s*,') {
                         if ($currentRecord -ne $null) {
@@ -425,8 +498,7 @@ foreach ($mbeRelativePath in $mbeModMap.Keys) {
                     continue
                 }
                 $baseFields = $baseCache[$modKey]
-                $mergedFields = $currentMergedMap[$modKey] 
-                $changesMade = $false
+                $mergedFields = $currentMergedMap[$modKey]
                 $maxLength = [System.Math]::Max($modFields.Count, $baseFields.Count)
                 for ($j = 0; $j -lt $maxLength; $j++) {
                     $baseField = if ($j -lt $baseFields.Count) { $baseFields[$j] } else { "" }
@@ -435,7 +507,6 @@ foreach ($mbeRelativePath in $mbeModMap.Keys) {
                         while ($mergedFields.Count -le $j) {
                             $mergedFields += ""
                         }
-                        
                         $mergedFields[$j] = $modField
                     }
                 }
@@ -452,8 +523,8 @@ foreach ($mbeRelativePath in $mbeModMap.Keys) {
                 }
             }
             $finalLinesToWrite = @()
-            if ($headerLine) { 
-                $finalLinesToWrite += $headerLine 
+            if ($headerLine) {
+                $finalLinesToWrite += $headerLine
             }
             $dataLines = @()
             $currentMergedMap.GetEnumerator() | ForEach-Object {
@@ -466,7 +537,7 @@ foreach ($mbeRelativePath in $mbeModMap.Keys) {
                     while ($fields.Count -lt $requiredFieldCount) {
                         $fields += ""
                     }
-                    $csvLine = $fields -join ',' 
+                    $csvLine = $fields -join ','
                     $dataLines += $csvLine
                 }
             }
@@ -481,10 +552,10 @@ foreach ($mbeRelativePath in $mbeModMap.Keys) {
     }
 }
 $mergedModName = "DSTS.MergedMods"
-$mergedModPath = Join-Path $mod_dir $mergedModName 
-$targetDstsLoader = Join-Path $mergedModPath "dsts-loader" 
+$mergedModPath = Join-Path $mod_dir $mergedModName
+$targetDstsLoader = Join-Path $mergedModPath "dsts-loader"
 if (Test-Path $targetDstsLoader) {
-    Write-Host "`nCleaning all previous merges`n" -ForegroundColor White
+    Write-Host "`nCleaning old MergedMods...`n" -ForegroundColor White
     Get-ChildItem $targetDstsLoader -Recurse | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 } else {
     New-Item -ItemType Directory -Path $targetDstsLoader -Force | Out-Null
@@ -493,8 +564,7 @@ $mbeFoldersToRepack = Get-ChildItem $tempMergedDir -Recurse -Directory | Where-O
 if ($mbeFoldersToRepack.Count -eq 0) {
     Write-Host "No conflicting files were found or merged." -ForegroundColor Green
 } else {
-    Write-Host "  Recompiling merged mods :" -ForegroundColor Cyan
-    
+    Write-Host "  Recompiling MergedMods :" -ForegroundColor Cyan
     foreach ($folder in $mbeFoldersToRepack) {
         $folderName = $folder.Name
         $folderPath = $folder.FullName
@@ -507,9 +577,19 @@ if ($mbeFoldersToRepack.Count -eq 0) {
         $finalOutputFolder = Join-Path $targetDstsLoader $relPathParent
         if (!(Test-Path $finalOutputFolder)) { New-Item -ItemType Directory -Path $finalOutputFolder -Force | Out-Null }
         $outputMbeFile = Join-Path $finalOutputFolder $folderName
-        & $tools_exe_path --game=dsts --mode=pack-mbe --input $folderPath --output $outputMbeFile
-        if (!(Test-Path $outputMbeFile)) {
-            Write-Host "  ERROR: Failed to create $folderName. Check that MVGLToolsCLI.exe is correct. Aborting." -ForegroundColor Red
+        $packArgs = @(
+            "--game=dsts"
+            "--mode=pack-mbe"
+            "--input"
+            $folderPath.Trim()
+            "--output"
+            $outputMbeFile.Trim()
+        )
+        & $tools_exe_path @packArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "ERROR: MVGLToolsCLI failed to recompile $folderName." -ForegroundColor Red
+        } elseif (!(Test-Path $outputMbeFile)) {
+            Write-Host "ERROR: Failed to create $folderName. Check that MVGLToolsCLI.exe is correct. Aborting." -ForegroundColor Red
             Read-Host | Out-Null
             exit
         }
